@@ -7,21 +7,21 @@ import { issueTickets } from "./tickets.mjs";
 
 const SERVER_INFO = {
   name: "t3-role-router",
-  version: "1.0.0",
+  version: "2.0.0",
 };
 
 const TOOLS = [
   {
     name: "route_resolve",
     description:
-      "Deterministically resolve one or more T3 delegate_task target(s) for a role (acemi-player, pro-player, frontend, backend, advisor) using local T3 quota caches, preferred+margin rules, ladder shifts (+N/-N), drain override, and optional spread/cross modes. Pass the returned `target` directly to T3 `delegate_task`. If `blocked` is true, do NOT call delegate_task; report `message` to the user.",
+      "Deterministically resolve one or more T3 delegate_task target(s) for a role (acemi-player, pro-player, frontend, backend, advisor). Supports auto quota+preferred+margin routing with automatic free fallback (deepseek -> glm when all paid providers are below threshold), single/multi-provider pools (e.g. 'claude gemini'), exclusions ('!gpt'), exact ladder rung ('=5'), relative shift ('+1'/'-2'), exact counts ('2:claude 3:gemini'), drain, spread, cross, and explicit free/deepseek/glm selection. Pass returned `assignments[i].target` directly to T3 `delegate_task`. If `blocked` is true, do NOT call delegate_task; report `message` to the user.",
     inputSchema: {
       type: "object",
       properties: {
         spec: {
           type: "string",
           description:
-            "Optional compact shorthand, e.g. '@frontend claude +1 drain' or '@acemi-player x3 spread'. Structured fields below override spec.",
+            "Compact shorthand from user's prompt, e.g. '@acemi-player x5 claude gemini +2 drain', '@frontend claude =5', '@acemi-player x3 spread !gpt', '@backend deepseek', '@acemi-player 2:claude 3:gemini'. Structured fields below override spec.",
         },
         role: {
           type: "string",
@@ -30,15 +30,51 @@ const TOOLS = [
         provider: {
           type: "string",
           description:
-            "Optional Mode 2 provider pin (claude, gpt, gpt-sci, gemini, free). Omit for Mode 1 (auto).",
+            "Optional single provider pin (claude, gpt, gpt-sci, gemini, deepseek, glm, free). Omit for auto mode.",
+        },
+        providers: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional multi-provider subset pool (e.g. ['claude', 'gemini']).",
+        },
+        providerCounts: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              provider: { type: "string" },
+              count: { type: "integer", minimum: 1 },
+            },
+            required: ["provider", "count"],
+          },
+          description: "Optional explicit per-provider allocation (e.g. [{provider:'claude',count:2},{provider:'gemini',count:3}]).",
+        },
+        excludeProviders: {
+          type: "array",
+          items: { type: "string" },
+          description: "Providers/families to exclude (e.g. ['gpt'], ['gpt-sci'], ['free']).",
+        },
+        freeOnly: {
+          type: "boolean",
+          description: "Pin to free fallback pool (deepseek first, then glm).",
+        },
+        failedProviders: {
+          type: "array",
+          items: { type: "string" },
+          description: "Runtime-failed providers to skip on retry (e.g. ['deepseek'] to fall back to glm).",
         },
         shift: {
           type: "integer",
-          description: "Ladder step offset: +1/+2 upgrades model, -1/-2 downgrades model. Default 0.",
+          description: "Relative ladder step offset (+1/+2 upgrades, -1/-2 downgrades). Default 0.",
+        },
+        exactRung: {
+          type: "integer",
+          minimum: 0,
+          description: "Absolute ladder index override (e.g. 0..5), equivalent to '=N' in spec.",
         },
         drain: {
           type: "boolean",
-          description: "Override the weekly remaining % threshold (still blocks at 0% or 100% 5h session).",
+          description: "Override the weekly remaining % threshold (still blocks at 0% weekly or 100% 5h session).",
         },
         count: {
           type: "integer",
@@ -48,7 +84,7 @@ const TOOLS = [
         },
         spread: {
           type: "boolean",
-          description: "When count > 1 in Mode 1, distribute across eligible providers round-robin.",
+          description: "When count > 1, distribute across eligible providers round-robin.",
         },
         previousFamily: {
           type: "string",
@@ -57,7 +93,7 @@ const TOOLS = [
         excludeFamilies: {
           type: "array",
           items: { type: "string" },
-          description: "Provider families to exclude from Mode 1 selection.",
+          description: "Provider families to exclude from selection.",
         },
         projectId: {
           type: "string",
@@ -69,7 +105,7 @@ const TOOLS = [
   {
     name: "route_status",
     description:
-      "Inspect live local T3 quota cache status (remaining weekly %, 5h session used %, staleness, readiness) for all configured providers.",
+      "Inspect live local T3 quota cache status (remaining weekly %, 5h session used %, staleness, readiness) for all configured providers including deepseek and glm catalog readiness.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -78,7 +114,7 @@ const TOOLS = [
   {
     name: "route_list_roles",
     description:
-      "List all configured roles, aliases, preferred providers, margins, and each provider's ordered capability ladder.",
+      "List all configured roles, aliases, preferred providers, margins, free fallback order, and each provider's ordered capability ladder.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -154,6 +190,7 @@ async function handleToolCall(name, args = {}) {
       checkedAt: quota.checkedAtIso,
       defaultThreshold: threshold,
       defaultMargin: config.defaults.margin ?? 10,
+      freeFallbackOrder: config.defaults.freeFallbackOrder || ["deepseek", "glm"],
       providers,
       warnings: quota.warnings,
     });
@@ -208,7 +245,6 @@ rl.on("line", async (line) => {
     return;
   }
 
-  // Notifications have no id and require no response
   if (msg.id === undefined || msg.id === null) {
     return;
   }

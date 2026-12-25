@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { getProviderLadder } from "./config.mjs";
 
 export function defaultCacheDir() {
   if (process.env.T3_CACHE_DIR) return process.env.T3_CACHE_DIR;
@@ -50,6 +51,19 @@ function readWindow(windows, windowId, nowMs) {
   };
 }
 
+function checkCatalogModels(config, providerKey, cacheData) {
+  if (!Array.isArray(cacheData?.models)) return { ok: true, missing: [] };
+  const ladder = getProviderLadder(config, providerKey) || [];
+  const availableSlugs = new Set(cacheData.models.map((m) => m?.slug).filter(Boolean));
+  const requiredSlugs = [...new Set(ladder.map((r) => r?.model).filter(Boolean))];
+  if (requiredSlugs.length === 0) return { ok: true, missing: [] };
+  const missing = requiredSlugs.filter((slug) => !availableSlugs.has(slug));
+  return {
+    ok: missing.length < requiredSlugs.length,
+    missing,
+  };
+}
+
 /**
  * Reads quota and readiness snapshots from local T3 caches for all configured providers.
  */
@@ -61,6 +75,7 @@ export function readQuotaSnapshots(config, options = {}) {
 
   const snapshots = {};
   const warnings = [];
+  const parsedCacheFiles = new Map();
 
   for (const [providerKey, prov] of Object.entries(config.providers || {})) {
     const filePath = path.join(cacheDir, `${prov.providerInstanceId}.json`);
@@ -81,10 +96,20 @@ export function readQuotaSnapshots(config, options = {}) {
     }
 
     let data;
-    try {
-      data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    } catch (err) {
-      warnings.push(`${providerKey}: cache JSON parse error (${err.message})`);
+    if (parsedCacheFiles.has(filePath)) {
+      data = parsedCacheFiles.get(filePath);
+    } else {
+      try {
+        data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+        parsedCacheFiles.set(filePath, data);
+      } catch (err) {
+        parsedCacheFiles.set(filePath, { __parseError: err.message });
+        data = { __parseError: err.message };
+      }
+    }
+
+    if (data.__parseError) {
+      warnings.push(`${providerKey}: cache JSON parse error (${data.__parseError})`);
       snapshots[providerKey] = {
         providerKey,
         providerInstanceId: prov.providerInstanceId,
@@ -100,13 +125,20 @@ export function readQuotaSnapshots(config, options = {}) {
       continue;
     }
 
-    const ready = data.enabled !== false && data.installed !== false && data.status === "ready";
-    const readyReason = !ready
+    let ready = data.enabled !== false && data.installed !== false && data.status === "ready";
+    let readyReason = !ready
       ? `provider not ready (status=${data.status ?? "unknown"}, enabled=${data.enabled})`
       : null;
 
     const tracked = Boolean(prov.quota?.tracked);
     if (!tracked) {
+      if (ready) {
+        const catalogCheck = checkCatalogModels(config, providerKey, data);
+        if (!catalogCheck.ok) {
+          ready = false;
+          readyReason = `model not found in ${prov.providerInstanceId} catalog (${catalogCheck.missing.join(", ")})`;
+        }
+      }
       snapshots[providerKey] = {
         providerKey,
         providerInstanceId: prov.providerInstanceId,

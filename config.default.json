@@ -1,12 +1,13 @@
 {
-  "version": 1,
+  "version": 2,
   "remoteConfigUrl": "https://raw.githubusercontent.com/selimcandemirtas/t3-role-router/main/config.default.json",
   "defaults": {
     "weeklyMinRemaining": 20,
     "margin": 10,
     "sessionHardBlockAtUsed": 100,
     "cacheMaxAgeMinutes": 30,
-    "tieBreakerOrder": ["claude", "gpt", "gpt-sci", "gemini"]
+    "tieBreakerOrder": ["claude", "gpt", "gpt-sci", "gemini"],
+    "freeFallbackOrder": ["deepseek", "glm"]
   },
   "providers": {
     "claude": {
@@ -41,13 +42,11 @@
         "weeklyWindowId": "secondary"
       },
       "ladder": [
-        { "model": "gpt-6-luna", "effort": "low" },
-        { "model": "gpt-6-luna", "effort": "medium" },
-        { "model": "gpt-6.2-sol", "effort": "low" },
-        { "model": "gpt-6.3-astra", "effort": "low" },
+        { "model": "gpt-6-luna", "effort": "high" },
+        { "model": "gpt-6.2-sol", "effort": "medium" },
+        { "model": "gpt-6.2-sol", "effort": "high" },
         { "model": "gpt-6.3-astra", "effort": "medium" },
-        { "model": "gpt-6.3-astra", "effort": "high" },
-        { "model": "gpt-6.3-astra", "effort": "xhigh" }
+        { "model": "gpt-6.3-astra", "effort": "high" }
       ]
     },
     "gpt-sci": {
@@ -75,18 +74,16 @@
         "weeklyWindowId": "gemini-weekly"
       },
       "ladder": [
-        { "model": "gemini-4-hydrogen", "effort": "low" },
-        { "model": "gemini-4-hydrogen", "effort": "medium" },
+        { "model": "gemini-helium", "effort": "low" },
         { "model": "gemini-helium", "effort": "medium" },
-        { "model": "gemini-helium", "effort": "high" },
         { "model": "gemini-4-neon", "effort": "medium" },
         { "model": "gemini-4-neon", "effort": "high" },
         { "model": "gemini-4-neon", "effort": "xhigh" }
       ]
     },
-    "free": {
-      "aliases": ["opencode", "ucretsiz"],
-      "family": "free",
+    "deepseek": {
+      "aliases": ["ds", "deepseek-free", "zen"],
+      "family": "deepseek",
       "providerInstanceId": "opencode",
       "driverKind": "opencode",
       "optionKey": "variant",
@@ -95,9 +92,25 @@
         "tracked": false
       },
       "ladder": [
-        { "model": "opencode/deepseek-v4.1-flash-free", "effort": "t3:default" },
-        { "model": "openrouter/z-ai/glm-5.3:free", "effort": "t3:default" },
-        { "model": "openrouter/z-ai/glm-5.3:free", "effort": "high" }
+        { "model": "opencode/deepseek-v4.1-flash-free", "effort": "low" },
+        { "model": "opencode/deepseek-v4.1-flash-free", "effort": "high" },
+        { "model": "opencode/deepseek-v4.1-flash-free", "effort": "max" }
+      ]
+    },
+    "glm": {
+      "aliases": ["glm-free", "glm5", "openrouter-free"],
+      "family": "glm",
+      "providerInstanceId": "opencode",
+      "driverKind": "opencode",
+      "optionKey": "variant",
+      "optInOnly": true,
+      "quota": {
+        "tracked": false
+      },
+      "ladder": [
+        { "model": "openrouter/z-ai/glm-5.3:free", "effort": "low" },
+        { "model": "openrouter/z-ai/glm-5.3:free", "effort": "high" },
+        { "model": "openrouter/z-ai/glm-5.3:free", "effort": "max" }
       ]
     }
   },
@@ -110,24 +123,26 @@
       "margin": 0,
       "defaults": {
         "claude": 2,
-        "gpt": 3,
-        "gpt-sci": 3,
-        "gemini": 2,
-        "free": 0
+        "gpt": 1,
+        "gpt-sci": 1,
+        "gemini": 1,
+        "deepseek": 0,
+        "glm": 0
       }
     },
     "pro-player": {
       "aliases": ["deneyimli-player", "deneyimli", "expert-tester"],
       "description": "Alana hakim uzman kullanıcı gibi derin test ve edge-case taraması yapan tester",
       "t3Role": "test",
-      "preferred": "gpt",
-      "margin": 10,
+      "preferred": null,
+      "margin": 0,
       "defaults": {
-        "claude": 3,
-        "gpt": 4,
-        "gpt-sci": 4,
-        "gemini": 4,
-        "free": 1
+        "claude": 2,
+        "gpt": 1,
+        "gpt-sci": 1,
+        "gemini": 1,
+        "deepseek": 0,
+        "glm": 0
       }
     },
     "frontend": {
@@ -138,10 +153,11 @@
       "margin": 15,
       "defaults": {
         "claude": 2,
-        "gpt": 4,
-        "gpt-sci": 4,
-        "gemini": 5,
-        "free": 1
+        "gpt": 3,
+        "gpt-sci": 3,
+        "gemini": 3,
+        "deepseek": 1,
+        "glm": 1
       }
     },
     "backend": {
@@ -152,10 +168,11 @@
       "margin": 10,
       "defaults": {
         "claude": 4,
-        "gpt": 4,
-        "gpt-sci": 4,
-        "gemini": 4,
-        "free": 1
+        "gpt": 3,
+        "gpt-sci": 3,
+        "gemini": 2,
+        "deepseek": 1,
+        "glm": 1
       }
     },
     "advisor": {
@@ -165,11 +182,12 @@
       "preferred": "claude",
       "margin": 10,
       "defaults": {
-        "claude": 4,
-        "gpt": 5,
-        "gpt-sci": 5,
-        "gemini": 5,
-        "free": 2
+        "claude": 5,
+        "gpt": 4,
+        "gpt-sci": 4,
+        "gemini": 3,
+        "deepseek": 2,
+        "glm": 2
       }
     }
   },

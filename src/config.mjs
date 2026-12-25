@@ -70,6 +70,14 @@ export function validateConfig(cfg) {
     }
   }
 
+  if (Array.isArray(cfg.defaults?.freeFallbackOrder)) {
+    for (const provKey of cfg.defaults.freeFallbackOrder) {
+      if (!cfg.providers[provKey]) {
+        errors.push(`defaults.freeFallbackOrder references unknown provider '${provKey}'.`);
+      }
+    }
+  }
+
   return errors;
 }
 

@@ -16,6 +16,19 @@ function stateFilePath(stateDir) {
   return path.join(stateDir || defaultStateDir(), "guard-state.json");
 }
 
+function normalizeEnforcedEntry(entry, nowMs) {
+  if (typeof entry === "number") {
+    return entry > nowMs ? { expiresAt: entry, expectedSpecs: [] } : null;
+  }
+  if (entry && typeof entry === "object" && typeof entry.expiresAt === "number" && entry.expiresAt > nowMs) {
+    return {
+      expiresAt: entry.expiresAt,
+      expectedSpecs: Array.isArray(entry.expectedSpecs) ? entry.expectedSpecs : [],
+    };
+  }
+  return null;
+}
+
 function loadState(filePath, nowMs) {
   let state = { tickets: [], enforced: {} };
   try {
@@ -30,8 +43,11 @@ function loadState(filePath, nowMs) {
     state = { tickets: [], enforced: {} };
   }
   state.tickets = state.tickets.filter((t) => t && t.expiresAt > nowMs && t.remainingUses > 0);
-  for (const [sid, exp] of Object.entries(state.enforced)) {
-    if (typeof exp !== "number" || exp <= nowMs) {
+  for (const [sid, entry] of Object.entries(state.enforced)) {
+    const normalized = normalizeEnforcedEntry(entry, nowMs);
+    if (normalized) {
+      state.enforced[sid] = normalized;
+    } else {
       delete state.enforced[sid];
     }
   }
@@ -86,7 +102,6 @@ export function issueTickets(assignments, options = {}) {
   for (const ticket of grouped.values()) {
     state.tickets.push(ticket);
   }
-  // Keep file bounded
   if (state.tickets.length > 50) {
     state.tickets = state.tickets.slice(-50);
   }
@@ -142,24 +157,42 @@ export function consumeMatchingTicket(target, options = {}) {
   return { matched: true, ticketId: ticket.id };
 }
 
-export function setSessionEnforced(sessionId, enabled, options = {}) {
+export function setSessionGuard(sessionId, enabled, expectedSpecs = [], options = {}) {
   if (!sessionId) return;
   const nowMs = typeof options.nowMs === "number" ? options.nowMs : Date.now();
   const ttlMs = typeof options.ttlMs === "number" ? options.ttlMs : DEFAULT_ENFORCE_TTL_MS;
   const filePath = stateFilePath(options.stateDir);
   const state = loadState(filePath, nowMs);
   if (enabled) {
-    state.enforced[sessionId] = nowMs + ttlMs;
+    state.enforced[sessionId] = {
+      expiresAt: nowMs + ttlMs,
+      expectedSpecs: Array.isArray(expectedSpecs) ? expectedSpecs : [],
+    };
   } else {
     delete state.enforced[sessionId];
   }
   saveState(filePath, state);
 }
 
-export function isSessionEnforced(sessionId, options = {}) {
-  if (!sessionId) return false;
+export function getSessionGuard(sessionId, options = {}) {
+  if (!sessionId) return { enforced: false, expectedSpecs: [] };
   const nowMs = typeof options.nowMs === "number" ? options.nowMs : Date.now();
   const filePath = stateFilePath(options.stateDir);
   const state = loadState(filePath, nowMs);
-  return typeof state.enforced[sessionId] === "number" && state.enforced[sessionId] > nowMs;
+  const entry = state.enforced[sessionId];
+  if (!entry) return { enforced: false, expectedSpecs: [] };
+  return {
+    enforced: true,
+    expiresAt: entry.expiresAt,
+    expectedSpecs: entry.expectedSpecs || [],
+  };
+}
+
+// Backward-compatible helpers
+export function setSessionEnforced(sessionId, enabled, options = {}) {
+  setSessionGuard(sessionId, enabled, [], options);
+}
+
+export function isSessionEnforced(sessionId, options = {}) {
+  return getSessionGuard(sessionId, options).enforced;
 }

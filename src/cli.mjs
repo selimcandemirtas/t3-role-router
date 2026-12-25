@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { getProviderLadder, loadConfig, syncRemoteConfig } from "./config.mjs";
 import { readQuotaSnapshots } from "./quota.mjs";
-import { resolveRoute } from "./router.mjs";
+import { extractRoleSpecsFromPrompt, resolveRoute } from "./router.mjs";
 
 const args = process.argv.slice(2);
 const cmd = args[0] || "help";
@@ -12,7 +12,8 @@ function printHelp() {
 Usage:
   node src/cli.mjs status
   node src/cli.mjs roles
-  node src/cli.mjs resolve <spec...>     e.g. resolve "@frontend claude +1 drain"
+  node src/cli.mjs resolve <spec...>     e.g. resolve "@acemi-player x5 claude gemini +2 drain"
+  node src/cli.mjs extract <prompt...>   test deterministic @role spec extraction from raw prompt
   node src/cli.mjs sync                  sync config from remoteConfigUrl
 `);
 }
@@ -35,8 +36,9 @@ async function main() {
   if (cmd === "status") {
     const quota = readQuotaSnapshots(config);
     const threshold = config.defaults.weeklyMinRemaining ?? 20;
+    const fallbackChain = (config.defaults.freeFallbackOrder || ["deepseek", "glm"]).join(" -> ");
     console.log(`Config: ${configPath}`);
-    console.log(`Caches: ${quota.cacheDir} (threshold >= ${threshold}%, default margin = ${config.defaults.margin ?? 10}%)\n`);
+    console.log(`Caches: ${quota.cacheDir} (threshold >= ${threshold}%, default margin = ${config.defaults.margin ?? 10}%, free fallback: ${fallbackChain})\n`);
     for (const [key, s] of Object.entries(quota.snapshots)) {
       const rem = s.weekly?.remainingPercent != null ? `${s.weekly.remainingPercent}% left` : (s.tracked ? "unknown" : "untracked");
       const ses = s.session?.usedPercent != null ? `${s.session.usedPercent}% 5h used` : "-";
@@ -64,10 +66,17 @@ async function main() {
     return;
   }
 
+  if (cmd === "extract") {
+    const prompt = args.slice(1).join(" ").trim();
+    const extracted = extractRoleSpecsFromPrompt(config, prompt);
+    console.log(JSON.stringify(extracted, null, 2));
+    return;
+  }
+
   if (cmd === "resolve") {
     const spec = args.slice(1).join(" ").trim();
     if (!spec) {
-      console.error("Provide a role or spec, e.g.: resolve \"@acemi-player +1\"");
+      console.error("Provide a role or spec, e.g.: resolve \"@acemi-player x5 claude gemini +2 drain\"");
       process.exit(1);
     }
     const quota = readQuotaSnapshots(config);

@@ -23,10 +23,11 @@ const GUARD_MARKER = "guard-hook.mjs";
 
 const RULES_BODY = `## Deterministic Role Routing (t3-role-router)
 
-- **Sadece kullanıcı \`@rol\` etiketi yazdığında** (\`@acemi-player\`, \`@pro-player\`, \`@frontend\`, \`@backend\`, \`@advisor\` veya kısaltmaları; ör. \`@frontend +1\`, \`@backend claude drain\`, \`@acemi-player x3 spread\`):
-  1. Modeli kendin seçme; önce \`t3_role_router\` MCP aracındaki \`route_resolve\` çağrısını yap.
+- **Sadece kullanıcı \`@rol\` etiketi yazdığında** (\`@acemi-player\`, \`@pro-player\`, \`@frontend\`, \`@backend\`, \`@advisor\` veya kısaltmaları; ör. \`@frontend +1\`, \`@backend claude drain\`, \`@acemi-player x5 claude gemini +2 drain\`, \`@acemi-player x3 spread !gpt\`, \`@frontend claude =5\`, \`@backend deepseek\`):
+  1. Modeli kendin seçme; kullanıcının yazdığı \`@rol ...\` ifadesini değiştirmeden \`t3_role_router\` MCP aracındaki \`route_resolve\` içine \`spec\` olarak geçir.
   2. \`route_resolve\` sonucu \`blocked: true\` ise \`delegate_task\` ÇAĞIRMA; dönen mesajı ve kalan kotaları kullanıcıya bildir.
   3. \`route_resolve\` sonucu \`ok: true\` ise dönen \`assignments[i].target\` nesnesini (\`providerInstanceId\`, \`driverKind\`, \`model\`, \`options\`) değiştirmeden doğrudan \`delegate_task\` içine ver.
+  4. \`mode: "auto_free_fallback"\` veya \`"free"\` seçildiyse ve ilk ücretsiz model (\`deepseek\`) çalışma anında hata/rate-limit verirse, aynı \`spec\` ile \`failedProviders: ["deepseek"]\` ekleyip \`route_resolve\` çağırarak yedek ücretsiz modele (\`glm\`) geç.
 - **Kullanıcı \`@rol\` yazmadıysa** (veya mesajın başında \`#elle\` / \`#manual\` varsa) \`route_resolve\` çağırma; klasik T3 Code subagent akışını normal şekilde kullan.`;
 
 function upsertManagedBlock(filePath, content) {
@@ -80,7 +81,7 @@ function updateClaudeGuardHooks(settingsPath, guardScriptPath, removeOnly) {
       };
       if (eventName === "PreToolUse") {
         cleaned.push({
-          matcher: "mcp__t3-code__delegate_task",
+          matcher: "mcp__t3-code__delegate_task|mcp__t3_role_router__route_resolve|mcp__t3-role-router__route_resolve",
           hooks: [hookDef],
         });
       } else {
@@ -149,7 +150,7 @@ if (!skipRules) {
   }
 }
 
-// 4. Configure zero-switcheroo guard hook for Claude Code (preserving Orca and other hooks)
+// 4. Configure zero-switcheroo guard hook for Claude Code (preserving Orca, Hindsight, and other hooks)
 const claudeSettingsPath = path.join(homeDir, ".claude", "settings.json");
 if (uninstallGuard) {
   if (fs.existsSync(claudeSettingsPath)) {
@@ -158,7 +159,7 @@ if (uninstallGuard) {
   }
 } else if (!skipGuard) {
   updateClaudeGuardHooks(claudeSettingsPath, guardEntry, false);
-  console.log(`- Installed Claude guard hooks (PreToolUse + UserPromptSubmit) in: ${claudeSettingsPath}`);
+  console.log(`- Installed Claude guard hooks (PreToolUse[delegate_task + route_resolve] + UserPromptSubmit) in: ${claudeSettingsPath}`);
 }
 
 // 5. Register MCP in T3 Code automatically when run inside T3 shell
