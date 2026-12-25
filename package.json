@@ -1,0 +1,18 @@
+{
+  "name": "t3-role-router",
+  "version": "1.0.0",
+  "description": "Deterministic role-based model router MCP server and CLI for T3 Code",
+  "type": "module",
+  "bin": {
+    "t3-route": "./src/cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "setup": "node setup.mjs",
+    "mcp": "node src/mcp-server.mjs",
+    "status": "node src/cli.mjs status"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
